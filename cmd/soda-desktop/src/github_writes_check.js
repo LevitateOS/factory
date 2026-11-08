@@ -355,6 +355,40 @@
       assert(response.ok, 'normal read refused: ' + suffix);
       return response.json();
     };
+    if (fixture.mode === 'role_readonly') {
+      stage = 'read-only-role';
+      await navigate('reviews');
+      const pull = await read('');
+      assert(pull.ref.external_id === fixture.pull_id && pull.head.commit === fixture.head && pull.state === 'open', 'read-only fixture changed');
+      const caps = await read('/capabilities');
+      assert(['merge', 'squash', 'rebase'].every(method => caps.merge_methods?.[method]?.state !== 'allowed'), 'read-only role offered merge');
+      const reviewers = () => document.querySelector('soda-factory-pull-reviewers');
+      await until(() => reviewers()?.querySelector('input[name=name]'), 'read-only reviewer lookup unavailable');
+      reviewers().querySelector('select[name=kind]').value = 'team';
+      input(reviewers().querySelector('input[name=name]'), fixture.reviewer);
+      await click(reviewers(), 'Find reviewer');
+      await until(() => button(reviewers(), 'Request review from ' + fixture.reviewer), 'read-only reviewer not found');
+      assert(button(reviewers(), 'Request review from ' + fixture.reviewer).disabled, 'read-only role offered reviewer request');
+      const transport = document.querySelector('soda-factory-pull').context.transport;
+      const base = 'factory/collaboration/repositories/' + repo + '/pulls/' + fixture.number;
+      const denied = async (path, body) => {
+        const command = crypto.randomUUID().replaceAll('-', '');
+        const response = await transport.request(base + path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({command_id: command, ...body})});
+        assert(response.status === 403, 'read-only write was not refused');
+        const lookup = await transport.request(base + path + '/commands/' + command, {method: 'GET'});
+        assert(lookup.status === 404, 'read-only write captured a command');
+      };
+      await denied('/merges', {method: 'merge', message: 'Read-only refusal fixture', expected_head: fixture.head});
+      const reviewer = await read('/review-requests/lookup?kind=team&name=' + encodeURIComponent(fixture.reviewer));
+      assert(reviewer.team?.id, 'read-only reviewer target unavailable');
+      await denied('/review-requests', {reviewer_kind: 'team', reviewer_id: reviewer.team.id, requested: true});
+      const after = await read('');
+      assert(after.ref.external_id === fixture.pull_id && after.state === 'open' && after.head.commit === fixture.head,
+        'read-only fixture changed after denied writes');
+      await invoke('report', {stage: 'github-writes-complete', error: null});
+      return;
+    }
     if (fixture.mode === 'branch_rule') {
       stage = 'protected-branch-merge';
       await navigate('reviews');
