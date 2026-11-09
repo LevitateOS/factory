@@ -71,19 +71,24 @@ func admitNativeDispatchTx(ctx context.Context, tx *sql.Tx, a factory.Assignment
 		intent.ExecutionPhase = a.Phase
 		intent.ManifestDigest = project.ExecutionManifestDigest(run.ExecutionManifest)
 	}
-	n.Intent, err = intent.Encode()
-	if err != nil {
-		return factory.Run{}, err
-	}
-	run.Native = &n
 	run.Admission = &factory.RunAdmission{Authority: a.Authority, Policy: grants.policy, Native: &native}
-	if run.Admission.Policy.Execution != nil {
+	if ref := run.Admission.Policy.Execution; ref != nil {
+		if ref.Validate() != nil || ref.NativeProfile != native.Workspace.Profile || ref.NativeConnection == "" || native.TrustMode != execution.NativeCLIProvider {
+			return refuse()
+		}
 		captured, err := factory.ControllerAdmissionDigest(a, run)
 		if err != nil {
 			return refuse()
 		}
 		run.Admission.ControllerManifestDigest = captured
+		intent.Version = 6
+		intent.Controller = &execution.NativeController{Connection: string(ref.NativeConnection), GrantID: ref.ControllerGrantID, ManifestDigest: captured}
 	}
+	n.Intent, err = intent.Encode()
+	if err != nil {
+		return factory.Run{}, err
+	}
+	run.Native = &n
 	if run.RuntimeKind() != collaboration.Native || run.Validate() != nil {
 		return refuse()
 	}

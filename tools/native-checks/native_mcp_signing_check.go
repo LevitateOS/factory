@@ -9730,9 +9730,11 @@ func writeTaskManifestBindings(profile string, intent execution.NativeIntent) er
 	for _, mode := range []struct {
 		authentication, phase string
 		children              int
+		controller            bool
 	}{
-		{"token", project.ExecutionImplement, 0}, {"muse_login", project.ExecutionImplement, 0},
-		{"token", project.ExecutionImplement, 1}, {"muse_login", project.ExecutionCorrect, 0},
+		{"token", project.ExecutionImplement, 0, false}, {"muse_login", project.ExecutionImplement, 0, false},
+		{"token", project.ExecutionImplement, 1, false}, {"muse_login", project.ExecutionCorrect, 0, false},
+		{"muse_login", project.ExecutionImplement, 0, true}, {"muse_login", project.ExecutionCorrect, 0, true},
 	} {
 		bound := intent
 		bound.Version, bound.Run, bound.Role = 5, factory.NewID(), project.RoleCoder
@@ -9751,6 +9753,20 @@ func writeTaskManifestBindings(profile string, intent execution.NativeIntent) er
 			return encodeErr
 		}
 		bound.ExecutionPhase, bound.ManifestDigest = phase, project.ExecutionManifestDigest(exact)
+		if mode.controller {
+			bound.Version = 6
+			bound.Controller = &execution.NativeController{Connection: strings.Repeat("c", 32), GrantID: strings.Repeat("d", 32), ManifestDigest: strings.Repeat("e", 64)}
+			old := bound
+			old.Version = 5
+			if _, err := old.Encode(); err == nil {
+				return errors.New("historical intent acquired controller authority")
+			}
+			missing := bound
+			missing.Controller = nil
+			if _, err := missing.Encode(); err == nil {
+				return errors.New("controller intent lost its authority capture")
+			}
+		}
 		encoded, encodeErr := bound.Encode()
 		if encodeErr != nil {
 			return encodeErr
