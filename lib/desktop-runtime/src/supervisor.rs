@@ -397,6 +397,9 @@ impl NativeSupervisor {
             .ok_or("native execution enrollment unavailable")?
             .enroll_execution_account(credentials, capability)
     }
+    pub fn enroll_credentials(&self, credentials: Arc<crate::credentials::Credentials>) -> Result<()> {
+        self.collaboration.as_ref().ok_or("native credential owner unavailable")?.enroll_credentials(credentials)
+    }
     /// The native receiver chooses an empty owned directory. Recovery publishes
     /// a fresh `checkout` child; only the registration ID crosses to Go.
     pub fn register_recovery_checkout(&self, path: &Path) -> Result<String> {

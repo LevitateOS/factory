@@ -1284,7 +1284,7 @@ async fn fountain_controller(profile: &Path, origin: &str, application: &str) ->
         ensure(completed.effect_state=="committed"&&completed.completion_state=="complete","lost native write reply was not adopted")?;
         drop(client);drop(signer);store.retire();store=Arc::new(Credentials::open(profile,runtime)?);
         let signer=Signer::open(profile)?;
-        let (client,captured_grant)=soda_desktop_runtime::fountain_provider::captured_operation_grant(store.clone(),profile,runtime,&grant.id).await.map_err(|e|e.code)?;
+        let (client,captured_grant)=soda_desktop_runtime::fountain_provider::captured_operation_grant(store.clone(),profile,runtime,&saved.connection,&grant.id).await.map_err(|e|e.code)?;
         ensure(captured_grant.id==grant.id&&captured_grant.not_after==grant.not_after&&captured_grant.runtime_id==grant.runtime_id,"native reopen changed the captured controller scope")?;
         let recovered=client.submit_note(profile,&grant,operation,native.revision,not_after,&note).await.map_err(|e|e.code)?;
         ensure(recovered.intent_digest==completed.intent_digest&&recovered.receipt==completed.receipt,"native receipt changed across reopen")?;
