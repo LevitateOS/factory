@@ -70,6 +70,9 @@ each leaving the app working:
 
 Open decision before slice 4: keep or delete Fountain `controller.rs`.
 
+Background, not a task: the [root idea audit of 2026-12-21](root-idea-audit-2026-12-21.md)
+questions keeping a separate workflow record beside GitHub. No work is authorized from it.
+
 ## GitHub/Muse consolidated todo (2026-11-12)
 
 Scope: finish the GitHub/Muse assembly line and its required installed recovery
