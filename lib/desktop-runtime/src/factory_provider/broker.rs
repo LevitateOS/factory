@@ -379,6 +379,11 @@ impl RelayAttestation {
 /// admission. No request selects a path, command, unit property or credential.
 pub struct Broker;
 impl Broker {
+    /// Keep staged sources under this profile. The supervisor does this for the
+    /// product; a caller that runs without one does it before staging.
+    pub fn stage_in(profile: &Path) {
+        super::local::configure(profile);
+    }
     /// A credential-free source/setup job. The caller retains its cancellation
     /// and exact staged identity until retirement; no model execution is armed.
     pub fn prepare_source(

@@ -1444,8 +1444,16 @@ fn workspace_receipt_readback(root: &Path) -> Result<(), Box<dyn std::error::Err
 
 fn workspace_check(root: &Path, helper: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use sha2::Digest;
-    use soda_desktop_runtime::factory_provider::{AgentCancellation, Broker, ReceiptScope, Role};
+    use soda_desktop_runtime::factory_provider::{
+        AgentCancellation, Broker, ReceiptScope, Role, TaskWorkspace,
+    };
     use soda_execution_protocol::workspace::{Command as WorkspaceCommand, Reply, Status};
+    // Task worktrees live under ~/Factory; keep this fixture out of the real one.
+    let home = std::env::var_os("HOME").ok_or("HOME required")?;
+    if !fs::canonicalize(home)?.starts_with(fs::canonicalize(root)?) {
+        return Err("workspace check needs HOME inside its scratch root".into());
+    }
+    Broker::stage_in(root);
     let source_path = std::env::var("SODA_NATIVE_CHECK_BUNDLE")?;
     let bundle = fs::read(&source_path)?;
     let candidate = std::env::var("SODA_NATIVE_CHECK_COMMIT")?;
@@ -1515,8 +1523,13 @@ fn workspace_check(root: &Path, helper: &Path) -> Result<(), Box<dyn std::error:
                 &prompt,
             )?;
             let cancel = AgentCancellation::default();
-            let mut workspace =
-                Broker::prepare_task_workspace(&native_profile, &scope, &manifest, cancel.clone())?;
+            let mut workspace = TaskWorkspace::prepare(
+                &native_profile,
+                &scope,
+                &manifest,
+                "factory-check/workspace",
+                cancel.clone(),
+            )?;
             if workspace
                 .command(&WorkspaceCommand::Start {
                     task: "first".into(),
@@ -1719,25 +1732,29 @@ fn workspace_check(root: &Path, helper: &Path) -> Result<(), Box<dyn std::error:
             if serde_json::to_vec(&replay)? != serde_json::to_vec(&first)? {
                 return Err("checkpoint retry changed its result".into());
             }
-            // Withhold only this disposable profile's completed local copy to
-            // exercise broker readback. This does not qualify a killed publisher
-            // or an actual lost transport reply.
+            // The worktree is served in-process, so a requested checkpoint without
+            // its retained reply must stay pending instead of being guessed.
             let receipt_path = native_profile
                 .join("native-task-receipts")
                 .join(&run)
                 .join(format!("{}.receipt", checkpoint_command.receipt_key()?));
-            fs::rename(&receipt_path, scratch.join("withheld-checkpoint.receipt"))?;
-            let recovered = Broker::retained_task_receipt(
-                &native_profile,
-                &scope,
-                &manifest,
-                &workspace_parent(&tool),
-                &checkpoint_command,
-            )?;
-            if serde_json::to_vec(&recovered)?
-                != fs::read(scratch.join("withheld-checkpoint.receipt"))?
-            {
-                return Err("broker readback changed the committed checkpoint".into());
+            let withheld = scratch.join("withheld-checkpoint.receipt");
+            let retained = || {
+                Broker::retained_task_receipt(
+                    &native_profile,
+                    &scope,
+                    &manifest,
+                    &workspace_parent(&tool),
+                    &checkpoint_command,
+                )
+            };
+            fs::rename(&receipt_path, &withheld)?;
+            if !retained().is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock) {
+                return Err("checkpoint without its receipt did not stay pending".into());
+            }
+            fs::rename(&withheld, &receipt_path)?;
+            if serde_json::to_vec(&retained()?)? != serde_json::to_vec(&first)? {
+                return Err("retained checkpoint receipt differs".into());
             }
             if Broker::retained_task_receipt(
                 &native_profile,
@@ -1895,6 +1912,7 @@ fn preparation_check(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use sha2::Digest;
     use soda_desktop_runtime::factory_provider::{AgentCancellation, Broker, Role};
     use std::collections::BTreeMap;
+    Broker::stage_in(root);
     let bundle = fs::read(std::env::var("SODA_NATIVE_CHECK_BUNDLE")?)?;
     let candidate = std::env::var("SODA_NATIVE_CHECK_COMMIT")?;
     let digest: String = Sha256::digest(&bundle)
